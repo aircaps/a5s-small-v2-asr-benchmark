@@ -3,6 +3,8 @@ import hashlib
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from a5sv2_eval.common import realtime_chunks, run_benchmark, run_trials, write_jsonl
 
 
@@ -74,3 +76,36 @@ async def test_realtime_chunks_are_not_faster_than_audio():
     chunks = [chunk async for chunk in realtime_chunks(bytes(640), 16000, 320)]
     assert chunks == [bytes(320), bytes(320)]
     assert asyncio.get_running_loop().time() - started >= 0.019
+
+
+async def test_run_all_cleans_up_when_a_later_provider_cannot_start(tmp_path, monkeypatch):
+    from a5sv2_eval.run_all import run
+
+    class Process:
+        returncode = None
+        terminated = False
+        waited = False
+
+        def terminate(self):
+            self.terminated = True
+
+        async def wait(self):
+            self.waited = True
+            self.returncode = -15
+            return self.returncode
+
+    process = Process()
+    calls = 0
+
+    async def spawn(*command):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return process
+        raise OSError("cannot launch second provider")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    with pytest.raises(OSError, match="cannot launch second provider"):
+        await run(["kyutai", "whisper"], 1, tmp_path / "manifest.jsonl", tmp_path, None)
+    assert process.terminated
+    assert process.waited
