@@ -97,7 +97,8 @@ async def run(
         if concurrency:
             for command in commands:
                 command.extend(["--concurrency", str(concurrency)])
-        processes = [await asyncio.create_subprocess_exec(*command) for command in commands]
+        for command in commands:
+            processes.append(await asyncio.create_subprocess_exec(*command))
         return int(any(await asyncio.gather(*(process.wait() for process in processes))))
     finally:
         for process in processes:
